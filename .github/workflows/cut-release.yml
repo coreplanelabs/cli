@@ -42,7 +42,7 @@ permissions:
 jobs:
   cut:
     name: Bump, verify, tag, push
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     steps:
       # Dry runs never push, so they skip the 1Password/App-token steps and
       # check out with the default read-only GITHUB_TOKEN.
@@ -80,6 +80,23 @@ jobs:
         with:
           node-version: 24.x
           cache: npm
+
+      - name: Route package installs through Depot Packages
+        env:
+          DEPOT_ORG_ID: gkv7q7lzz8
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPOT_TOKEN:-}" ]; then
+            echo "::notice::DEPOT_TOKEN not available (fork PR?); installing from the public npm registry"
+            exit 0
+          fi
+          reg="https://packages.depot.dev/${DEPOT_ORG_ID}/npm/npmjs/"
+          {
+            echo "registry=${reg}"
+            echo "//packages.depot.dev/${DEPOT_ORG_ID}/npm/npmjs/:_authToken=\${DEPOT_TOKEN}"
+          } >> ~/.npmrc
+          chmod 600 ~/.npmrc
+          echo "::notice::Depot Packages: on (${reg})"
 
       - name: Install dependencies
         run: npm ci

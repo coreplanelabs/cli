@@ -11,7 +11,7 @@ on:
 jobs:
   test:
     name: Test & typecheck
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     strategy:
       matrix:
         node-version: [20.x, 22.x, 24.x]
@@ -23,6 +23,23 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+
+      - name: Route package installs through Depot Packages
+        env:
+          DEPOT_ORG_ID: gkv7q7lzz8
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPOT_TOKEN:-}" ]; then
+            echo "::notice::DEPOT_TOKEN not available (fork PR?); installing from the public npm registry"
+            exit 0
+          fi
+          reg="https://packages.depot.dev/${DEPOT_ORG_ID}/npm/npmjs/"
+          {
+            echo "registry=${reg}"
+            echo "//packages.depot.dev/${DEPOT_ORG_ID}/npm/npmjs/:_authToken=\${DEPOT_TOKEN}"
+          } >> ~/.npmrc
+          chmod 600 ~/.npmrc
+          echo "::notice::Depot Packages: on (${reg})"
 
       - name: Install dependencies
         run: npm ci
