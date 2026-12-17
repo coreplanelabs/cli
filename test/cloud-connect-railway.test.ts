@@ -10,18 +10,18 @@ describe('buildRailwayConnectBody', () => {
       provider: 'railway',
       token: 'rw-token',
     });
-    assert.ok(!('railwayWorkspaceId' in body));
+    assert.ok(!('railwayWorkspaceIds' in body));
   });
 
-  it('carries the Railway workspace under exactly the railwayWorkspaceId key', () => {
+  it('carries the selected Railway workspace in railwayWorkspaceIds', () => {
     const body = buildRailwayConnectBody('ws_1', 'rw-token', 'railway-ws-9');
     assert.deepEqual(body, {
       workspaceId: 'ws_1',
       provider: 'railway',
       token: 'rw-token',
-      railwayWorkspaceId: 'railway-ws-9',
+      railwayWorkspaceIds: ['railway-ws-9'],
     });
-    assert.deepEqual(Object.keys(body).sort(), ['provider', 'railwayWorkspaceId', 'token', 'workspaceId']);
+    assert.deepEqual(Object.keys(body).sort(), ['provider', 'railwayWorkspaceIds', 'token', 'workspaceId']);
   });
 });
 
