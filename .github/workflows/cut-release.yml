@@ -42,7 +42,7 @@ permissions:
 jobs:
   cut:
     name: Bump, verify, tag, push
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     steps:
       # Dry runs never push, so they skip the 1Password/App-token steps and
       # check out with the default read-only GITHUB_TOKEN.
@@ -80,6 +80,34 @@ jobs:
         with:
           node-version: 24.x
           cache: npm
+
+      - name: Route package installs through Depot Packages
+        env:
+          DEPOT_ORG_ID: gkv7q7lzz8
+        run: |
+          set -euo pipefail
+          reg="https://packages.depot.dev/${DEPOT_ORG_ID}/npm/npmjs/"
+          # Depot GitHub Actions runners do not export DEPOT_TOKEN to steps, so also try their DEPOT_CACHE_TOKEN.
+          tok_var=""
+          for v in DEPOT_TOKEN DEPOT_CACHE_TOKEN; do
+            if [ -n "${!v:-}" ]; then tok_var="$v"; break; fi
+          done
+          if [ -z "$tok_var" ]; then
+            echo "::notice::No Depot token available (fork PR?); installing from the public npm registry"
+            exit 0
+          fi
+          code="$(printf 'header = "Authorization: Bearer %s"\n' "${!tok_var}" |
+            curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "${reg}npm" || true)"
+          if [ "$code" != "200" ]; then
+            echo "::notice::Depot Packages refused ${tok_var} (HTTP ${code}); installing from the public npm registry"
+            exit 0
+          fi
+          {
+            echo "registry=${reg}"
+            echo "//packages.depot.dev/${DEPOT_ORG_ID}/npm/npmjs/:_authToken=\${${tok_var}}"
+          } >> ~/.npmrc
+          chmod 600 ~/.npmrc
+          echo "::notice::Depot Packages: on (${reg}, ${tok_var})"
 
       - name: Install dependencies
         run: npm ci
