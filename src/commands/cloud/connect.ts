@@ -392,8 +392,8 @@ export function printConnectSuccess(config: Config, result: ConnectResult): void
   }
 }
 
-// Explicitly typed literals (no conditional spread) so a misspelled
-// railwayWorkspaceId is a TS2561 instead of a silently dropped narrowing.
+// Explicitly typed literals (no conditional spread) so a misspelled field is
+// a TS2561 instead of a silently dropped narrowing.
 export function buildRailwayConnectBody(
   workspaceId: string,
   token: string,
@@ -401,7 +401,7 @@ export function buildRailwayConnectBody(
 ): Extract<ConnectBody, { provider: 'railway' }> {
   return railwayWorkspaceId === undefined
     ? { workspaceId, provider: 'railway', token }
-    : { workspaceId, provider: 'railway', token, railwayWorkspaceId };
+    : { workspaceId, provider: 'railway', token, railwayWorkspaceIds: [railwayWorkspaceId] };
 }
 
 const TURSO_ORGANIZATION_HINT =
@@ -447,8 +447,11 @@ export async function connectTurso(
 
 const NEON_ORGANIZATION_HINT = 'Organization IDs start with org- and are listed under Organization settings in the Neon Console.';
 
-function neonOrganizations(metadata: Record<string, unknown> | undefined): Array<{ id: string; name: string }> {
-  const raw = metadata?.organizations;
+function metadataAccounts(
+  metadata: Record<string, unknown> | undefined,
+  key: 'accounts' | 'organizations'
+): Array<{ id: string; name: string }> {
+  const raw = metadata?.[key];
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((o: unknown) => {
     if (typeof o !== 'object' || o === null) return [];
@@ -469,7 +472,7 @@ export async function connectNeon(
     return await api.cloudAccountsConnect(body);
   } catch (err) {
     if (!isApiError(err) || err.status !== 400 || body.orgId !== undefined) throw err;
-    const organizations = neonOrganizations(err.metadata);
+    const organizations = metadataAccounts(err.metadata, 'organizations');
     if (organizations.length === 0) throw err;
     if (!isInteractive(config.nonInteractive)) {
       throw new CLIError(
@@ -485,6 +488,36 @@ export async function connectNeon(
     );
     if (picked === BACK) return BACK;
     return api.cloudAccountsConnect({ ...body, orgId: picked });
+  }
+}
+
+// Railway also returns the reachable workspaces when the token reaches more
+// than one. Select one and retry, as for the other account-scoped tokens.
+export async function connectRailway(
+  config: Config,
+  api: PolylaneAPI,
+  body: Extract<ConnectBody, { provider: 'railway' }>
+): Promise<typeof BACK | ConnectResult> {
+  try {
+    return await api.cloudAccountsConnect(body);
+  } catch (err) {
+    if (!isApiError(err) || err.status !== 400 || body.railwayWorkspaceIds !== undefined) throw err;
+    const workspaces = metadataAccounts(err.metadata, 'accounts');
+    if (workspaces.length === 0) throw err;
+    if (!isInteractive(config.nonInteractive)) {
+      throw new CLIError(
+        err.message,
+        ExitCode.USAGE,
+        'Pass --railway-workspace <id> with one of:\n' + workspaces.map((w) => `  ${w.id}  ${w.name}`).join('\n')
+      );
+    }
+    const picked = await promptSelectOrBack<string>(
+      { nonInteractive: config.nonInteractive },
+      'This token can access more than one Railway workspace. Select the one to connect.',
+      workspaces.map((w) => ({ value: w.id, label: w.name, hint: w.id }))
+    );
+    if (picked === BACK) return BACK;
+    return api.cloudAccountsConnect({ ...body, railwayWorkspaceIds: [picked] });
   }
 }
 
@@ -912,7 +945,7 @@ async function connectProvider(
       throw new CLIError(
         'Invalid value for --railway-workspace: ""',
         ExitCode.USAGE,
-        'Pass the Railway workspace ID to connect only that workspace, or omit the flag to connect every workspace the token can reach.'
+        'Pass a Railway workspace ID. Omit the flag only when the token reaches exactly one workspace.'
       );
     }
     let token = '';
@@ -926,7 +959,7 @@ async function connectProvider(
         {
           message: 'Railway token',
           instructions:
-            'In Railway, open Account Settings > Tokens and create a token. Select your workspace to scope the token to it, or leave it unscoped for an account token that covers every workspace you can access. Railway tokens have no permission options. Polylane connects every workspace the token can reach; the next step (or --railway-workspace) narrows it to one.',
+            'In Railway, open Account Settings > Tokens and create a token. Select your workspace to scope the token to it, or leave it unscoped for an account token that covers every workspace you can access. Railway tokens have no permission options. Polylane connects the only workspace the token can reach. If the token reaches more than one, select one with the next step or --railway-workspace.',
           link: 'https://railway.com/account/tokens',
           linkLabel: 'Create Railway token',
         },
@@ -938,13 +971,13 @@ async function connectProvider(
         if (railwayWorkspaceFlag !== undefined || !isInteractive(config.nonInteractive)) return SKIPPED;
         const picked = await promptTextOrBack(
           { nonInteractive: config.nonInteractive },
-          'Railway workspace ID to connect (leave empty to connect every workspace the token can reach)',
+          'Railway workspace ID to connect (leave empty only when the token reaches one workspace)',
           // clack's text prompt resolves to undefined on an empty submit unless
-          // a defaultValue is given, and empty is the documented "connect every
-          // workspace" answer here — make it an actual empty string. The
+          // a defaultValue is given, and empty selects the only reachable
+          // workspace here — make it an actual empty string. The
           // placeholder doubles as the submitted-frame rendering of that empty
           // answer (clack falls back to it, printing "undefined" otherwise).
-          { defaultValue: '', placeholder: 'connect every workspace' }
+          { defaultValue: '', placeholder: 'only reachable workspace' }
         );
         if (picked === BACK) return BACK;
         railwayWorkspaceId = picked.trim() === '' ? undefined : picked.trim();
@@ -1065,7 +1098,11 @@ async function connectProvider(
         })
       : null;
 
-  const result = await api.cloudAccountsConnect(body);
+  const result =
+    provider === 'railway' && body.provider === 'railway'
+      ? await connectRailway(config, api, body)
+      : await api.cloudAccountsConnect(body);
+  if (result === BACK) return BACK;
 
   // AWS returns a CloudFormation URL the user must open to deploy the stack.
   // Open it in the browser unless suppressed. In the picker flow the deploy
@@ -1123,7 +1160,7 @@ export const cloudConnectCommand: Command = {
     // Cloudflare / Fly / Railway / PlanetScale / Convex / Turso / Neon
     { flag: '--token <token>', description: 'Cloudflare API token, Fly.io token, Railway token, PlanetScale service token, Convex team access token, Turso platform API token, or Neon API key', type: 'string' },
     { flag: '--org-id <id>', description: 'Neon: organization to connect (org-...), when the key reaches more than one', type: 'string' },
-    { flag: '--railway-workspace <id>', description: 'Railway: connect only this Railway workspace ID (default: every workspace the token can reach)', type: 'string' },
+    { flag: '--railway-workspace <id>', description: 'Railway: workspace ID to connect (optional only when the token reaches one workspace)', type: 'string' },
     // Retired in 0.2.16: Cloudflare now always connects read-only, which is
     // what anyone passing this flag was asking for. Accepted and ignored for
     // one release so existing scripts do not start exiting 2 on an unknown
