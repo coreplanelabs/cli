@@ -227,7 +227,7 @@ OAuth is the default way to connect — including for agents. Use an API key onl
 | `polylane auth signup` | Create an account — Google/GitHub (one browser trip: signup + CLI OAuth) or email + password |
 | `polylane auth signup --email …` | Bootstrap a fresh account from an agent: a strong random password is generated and shown once (pass `--password` to choose your own; weak or known-leaked values are rejected); finish with `--code <code>` from the verification email |
 
-OAuth credentials live at `~/.polylane/credentials.json` (mode `0600`) and auto-refresh before expiry. `polylane auth status` reports the active source.
+OAuth credentials live at `~/.polylane/credentials.json` (mode `0600`) and auto-refresh before expiry. `polylane auth status` reports the active source only after `/v1/auth/whoami` validates the resolved credential against that selected API domain. A rejected credential exits with authentication semantics and a sign-in hint; network, timeout, malformed-response, and server failures retain their own error categories instead of reporting authenticated success.
 
 Credential precedence (first match wins):
 
