@@ -1,3 +1,4 @@
+import { readInstallAttribution } from '../../auth/signup-attribution';
 import type { Command } from '../../command';
 import type { Config } from '../../config/schema';
 import { formatOutput } from '../../output/formatter';
@@ -77,6 +78,10 @@ const TERMS_NOTICE = [
   '  https://polylane.com/terms/',
   '  https://polylane.com/privacy/',
 ].join('\n');
+
+// The installer prints the notice before its login picker and sets this only
+// for the CLI process it starts, so an email choice does not print it twice.
+const showTermsNotice = (): boolean => process.env.POLYLANE_TERMS_NOTICE_ACK !== '1';
 
 // Shown exactly once, on stderr, right after the server accepted it. Password
 // reset from the console sign-in page is the way to pick a different one.
@@ -166,8 +171,7 @@ async function oauthSignup(config: Config, provider: 'google' | 'github'): Promi
     [
       `Your browser will open the Polylane signup page.`,
       `Pick "${label}" there, then approve the CLI's access when asked.`,
-      ``,
-      TERMS_NOTICE,
+      ...(showTermsNotice() ? ['', TERMS_NOTICE] : []),
     ].join('\n'),
     `Sign up with ${label}`
   );
@@ -255,7 +259,7 @@ export async function emailSignup(config: Config, args: Record<string, unknown>)
   // the console (nominal#465). No separate confirm step — that was tried in
   // cli#53 and reverted. Scripted runs get it on stderr, never blocking. The
   // --code completion path creates nothing, so it stays silent.
-  if (!codeArg) {
+  if (!codeArg && showTermsNotice()) {
     if (isInteractive(config.nonInteractive)) note(TERMS_NOTICE);
     else process.stderr.write(`\n${TERMS_NOTICE}\n\n`);
   }
@@ -297,11 +301,12 @@ export async function emailSignup(config: Config, args: Record<string, unknown>)
   // the pre-auth onboarding run identifier. The server drops invalid values
   // and never rejects on them.
   const ref = readInstallRef();
+  const attribution = readInstallAttribution();
   const run = resolveOnboardingRunId();
   const res = await request(config, {
     method: 'POST',
     url: '/v1/auth/signup',
-    body: { email, password, ...(ref ? { ref } : {}), ...(run ? { run } : {}) },
+    body: { email, password, ...(attribution ? { attribution: JSON.stringify(attribution) } : {}), ...(ref ? { ref } : {}), ...(run ? { run } : {}) },
     noAuth: true,
   });
   if (isCloudflareChallenge(res)) {

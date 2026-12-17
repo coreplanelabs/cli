@@ -1,7 +1,7 @@
 # polylane
 
 <p><strong>Agent-focused CLI for the <a href="https://polylane.com">Polylane</a> platform.</strong><br>
-Investigate production issues, explore cloud infrastructure, search code, and drive threads — from any agent or terminal.</p>
+Investigate production issues, explore cloud infrastructure, find the repositories behind a service, and drive threads — from any agent or terminal.</p>
 
 <p>Your coding agent writes the code. It can't see production. Polylane is the missing sense.</p>
 
@@ -35,10 +35,10 @@ Pick whichever channel fits your system. All install the same Node-based bundle 
 
 ```bash
 # macOS / Linux — curl
-curl -fsSL https://polylane.com/install.sh | bash
+curl -fsSL https://polylane.com/setup.sh | bash
 
 # Windows — PowerShell
-irm https://polylane.com/install.ps1 | iex
+irm https://polylane.com/setup.ps1 | iex
 
 # Homebrew (tap: coreplanelabs/tap)
 brew install coreplanelabs/tap/polylane
@@ -55,9 +55,26 @@ bun add -g @coreplane/polylane
 Version-pin the curl / PowerShell installers with:
 
 ```bash
-POLYLANE_VERSION=v0.1.0 curl -fsSL https://polylane.com/install.sh | bash
-$env:POLYLANE_VERSION='v0.1.0'; irm https://polylane.com/install.ps1 | iex
+POLYLANE_VERSION=v0.1.0 curl -fsSL https://polylane.com/setup.sh | bash
+$env:POLYLANE_VERSION='v0.1.0'; irm https://polylane.com/setup.ps1 | iex
 ```
+
+The CLI checks for updates after successful commands, at most once per day,
+and updates the active install without a prompt. npm, Bun, and Homebrew installs
+use their own package manager. Standalone installs verify the release checksum
+and version before replacing the bundle. The current command finishes on its
+original version; the next command uses the update. Progress goes to stderr.
+
+Automatic updates require CLI `0.2.50` or later. Upgrade earlier versions once
+with the package manager or installer that owns your current install.
+
+Run `polylane update` to update now, or `polylane update --dry-run` to inspect
+the detected install and available update. Set `POLYLANE_NO_AUTO_UPDATE=1` to
+disable automatic updates. Keep `POLYLANE_VERSION` set when running the CLI to
+retain a version pin. Homebrew pins are also respected. CI, development,
+prerelease, and unrecognized installs do not update automatically. An automatic
+update failure does not change the command's result; `polylane update` reports
+update errors and exits nonzero.
 
 ### Wire it into your coding agents
 
@@ -103,7 +120,9 @@ polylane workspace create --name "My Workspace"   # creates + makes default
 # 3. Connect your stack (discover what's available first)
 polylane integration catalog
 polylane integration connect --type <type>        # see `polylane integration connect --help`
+polylane integration connect --type posthog       # choose a project; repeat to add another
 polylane cloud connect --provider <provider>      # see `polylane cloud connect --help`
+polylane cloud connect --provider gcp --project-id <id> --project-number <n>   # prints a gcloud setup script, then verifies
 
 # 4. Work
 polylane issue list --active                      # what the system is flagging
@@ -112,7 +131,7 @@ polylane issue note <issue-id> "rolled back deploy"
 polylane service logs <service> --since 1h --grep error
 polylane tools run findNodes --params '{"query":"api"}'
 polylane thread ask "<prompt>"
-polylane memory save "<finding>"
+polylane memory list                              # what the agent has learned (git-backed)
 ```
 
 ## Discovering commands
@@ -172,7 +191,7 @@ polylane ... --non-interactive --quiet --output json
 | `POLYLANE_TELEMETRY` | `0` / `false` / `off` disables anonymous usage telemetry |
 | `POLYLANE_TELEMETRY_ENDPOINT` | Override the telemetry endpoint (defaults to `<api>/v1/telemetry/cli`) |
 | `DO_NOT_TRACK` | Universal `1` disables telemetry ([standard](https://consoledonottrack.com/)) |
-| `POLYLANE_OAUTH_CLIENT_ID` / `POLYLANE_OAUTH_CLIENT_SECRET` | Environment-bound OAuth client overrides (normally baked together with the matching API domain) |
+| `POLYLANE_OAUTH_CLIENT_ID` / `POLYLANE_OAUTH_CLIENT_SECRET` | OAuth client override (normally baked at build) |
 | `POLYLANE_CONSOLE_DOMAIN` | Consent-UI host override (defaults to the API host with `api.` → `console.`) |
 | `NO_COLOR` | Disable ANSI colours |
 
@@ -207,9 +226,7 @@ OAuth is the default way to connect — including for agents. Use an API key onl
 | `polylane auth signup` | Create an account — Google/GitHub (one browser trip: signup + CLI OAuth) or email + password |
 | `polylane auth signup --email …` | Bootstrap a fresh account from an agent: a strong random password is generated and shown once (pass `--password` to choose your own; weak or known-leaked values are rejected); finish with `--code <code>` from the verification email |
 
-OAuth credentials live at `~/.polylane/credentials.json` (mode `0600`) and auto-refresh before expiry. OAuth client overrides are environment-bound: use a client configured for the API domain selected by `--domain` or `POLYLANE_API_DOMAIN`, and keep its secret in approved environment-specific secret storage.
-
-`polylane auth status` reports the active source only after `/v1/auth/whoami` validates the resolved credential against that selected API domain. A rejected credential exits with authentication semantics and a sign-in hint; network, timeout, malformed-response, and server failures retain their own error categories instead of reporting authenticated success.
+OAuth credentials live at `~/.polylane/credentials.json` (mode `0600`) and auto-refresh before expiry. `polylane auth status` reports the active source only after `/v1/auth/whoami` validates the resolved credential against that selected API domain. A rejected credential exits with authentication semantics and a sign-in hint; network, timeout, malformed-response, and server failures retain their own error categories instead of reporting authenticated success.
 
 Credential precedence (first match wins):
 

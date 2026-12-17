@@ -1,3 +1,4 @@
+import { readInstallAttribution } from './signup-attribution';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Config } from '../config/schema';
@@ -5,6 +6,7 @@ import { openBrowser } from '../utils/browser';
 import { readInstallRef } from '../telemetry/environment';
 import { ONBOARDING_RUN_QUERY_PARAM, resolveOnboardingRunId, withOnboardingRun } from './onboarding-run';
 import type { OAuthTokenResponse, OIDCConfig } from './types';
+import type { OAuthClient } from '../generated/types';
 import { CLIError } from '../errors/base';
 import { ExitCode } from '../errors/codes';
 import { ALERT_ICON, CHECK_ICON, renderBrowserPage } from '../utils/browser-page';
@@ -37,7 +39,9 @@ export function oauthClientSecret(): string {
 }
 
 // Full set of permission scopes requested by the CLI.
-export const DEFAULT_SCOPES = [
+export const DEFAULT_SCOPES = ([
+  'agent_tools:read',
+  'agent_tools:write',
   'analytics:export',
   'analytics:read',
   'api_keys:delete',
@@ -56,12 +60,12 @@ export const DEFAULT_SCOPES = [
   'cloud_infra:delete',
   'cloud_infra:read',
   'cloud_infra:write',
-  'datasets:delete',
-  'datasets:read',
-  'datasets:write',
   'integrations:delete',
   'integrations:read',
   'integrations:write',
+  'issues:delete',
+  'issues:read',
+  'issues:write',
   'labels:delete',
   'labels:read',
   'labels:write',
@@ -74,6 +78,8 @@ export const DEFAULT_SCOPES = [
   'oauth_clients:delete',
   'oauth_clients:read',
   'oauth_clients:write',
+  'pages:delete',
+  'pages:read',
   'ratings:write',
   'repositories:delete',
   'repositories:read',
@@ -95,7 +101,7 @@ export const DEFAULT_SCOPES = [
   'workspaces:delete',
   'workspaces:read',
   'workspaces:write',
-].join(' ');
+] satisfies OAuthClient['scopes']).join(' ');
 
 function base64UrlEncode(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -288,6 +294,8 @@ export function buildBrowserFlowUrls(
     // the signup routes, so the install referral survives the browser hop.
     const ref = readInstallRef();
     if (ref) openUrl.searchParams.set('ref', ref);
+    const attribution = readInstallAttribution();
+    if (attribution) openUrl.searchParams.set('attribution', JSON.stringify(attribution));
     if (runId) openUrl.searchParams.set(ONBOARDING_RUN_QUERY_PARAM, runId);
     // The provider round-trip takes longer than a plain consent hop whether or
     // not the account is new, so every /signup entry gets the longer budget.

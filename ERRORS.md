@@ -129,7 +129,7 @@ These are the non-obvious command-level behaviours an agent should know about. S
 - A selected-domain 401 exits `3` with a sign-in hint. Network, timeout, malformed-response, and server failures keep their global error categories and never produce `authenticated: true`.
 - Successful validation preserves the credential source, domain, workspace, expiry, and user details in the status output.
 
-### Destructive operations (`auth logout`, `integration disconnect`, `cloud disconnect`, `memory delete`, …)
+### Destructive operations (`auth logout`, `integration disconnect`, `cloud disconnect`, …)
 
 - Prompt for confirmation in interactive mode.
 - Require `--yes` in non-interactive mode, else exit `2`.
