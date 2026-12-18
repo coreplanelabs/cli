@@ -4,6 +4,7 @@ import { configCommands } from './config';
 import { helpCommand } from './help';
 import { setupCommand } from './setup';
 import { updateCommand } from './update';
+import { laneCommands } from './lane';
 import { issueCommands } from './issue';
 import { serviceCommands } from './service';
 import { repoCommands } from './repo';
@@ -26,6 +27,7 @@ export function registerAllCommands(): void {
   registered = true;
 
   const all = [
+    ...laneCommands,
     ...issueCommands,
     ...serviceCommands,
     ...repoCommands,

@@ -15,6 +15,7 @@ export interface ResourceGroup {
 }
 
 const RESOURCE_ORDER: Record<string, ResourceGroup> = {
+  lane: { name: 'lane', description: 'Lanes: standing agents that watch and fix (templates, create, list)', order: 5 },
   issue: { name: 'issue', description: 'Detected issues (anomalies + alerts) and their timelines', order: 8 },
   service: { name: 'service', description: 'Cloud infrastructure (nodes, logs, metrics, graph)', order: 20 },
   repo: { name: 'repo', description: 'Repositories', order: 30 },

@@ -135,20 +135,26 @@ polylane auth signup --email you@example.com
 # 2. Workspace
 polylane workspace create --name "Acme"
 
-# 3. Discover what you can connect
-polylane integration catalog                      # all types
-polylane integration catalog --category tool
-polylane integration catalog --category cloud
+# 3. Choose the first lane with the user: a template, or their own description
+polylane lane templates                           # each template, what it needs, and whether it is ready
+polylane lane template <slug>                     # what it does, each connection, connected or not
 
-# 4. Connect — each type has its own required flags
+# 4. Connect only what the lane needs (the template's "Next:" lines name the commands)
 polylane integration connect --type <type>        # see --help for that type
 polylane cloud connect --provider <provider>      # see --help for that provider
 
-# 5. Verify
+# 5. Build the lane: opens the lane builder, where the user creates it
+polylane lane create --template <slug> --describe "<which resources to watch>"
+polylane lane create --describe "<what the lane should watch and do>"
+
+# 6. Verify
+polylane lane list
 polylane integration list
 polylane cloud list
 polylane service list                             # cloud infra discovered from connected accounts
 ```
+
+A lane is a standing agent: it watches what the user cares about and fixes what it finds. Pick the lane before connecting anything, because the lane decides what to connect. Do not pick a template for the user. `lane template <slug>` lists each connection as `required`, `optional` or `one of a, b` (connect one of them) and prints the connect command for each one missing. `lane create` refuses a template whose required connections are missing (exit `2`, with the connect commands) and a workspace at its plan's lane limit (exit `4`). It starts a lane builder session and prints its console URL; the user reviews the draft and creates the lane there. `--wait` waits up to 15 minutes for that and prints the lane, or exits `7` with the URL. With `--output json` it returns `builderId`, `url` and `laneId` (null until the lane is created).
 
 `integration connect` and `cloud connect` dispatch on `--type` / `--provider`. Some options open a browser for an install URL; others take API credentials directly. Use `--help` on each to see the required flags and optional `--no-browser`. Browser flows wait in the terminal until the connection appears (interactive TTY only); with `--output json` or in non-interactive runs they print the URL and exit, so poll `integration list` / `cloud list` to confirm.
 
