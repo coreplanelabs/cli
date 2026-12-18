@@ -84,7 +84,7 @@ export const CONNECT_CATEGORIES = [
 ] as const;
 type ConnectCategory = (typeof CONNECT_CATEGORIES)[number];
 
-const TYPE_OPTIONS: Array<{ value: ConnectableType; label: string; hint: string; category: ConnectCategory }> = [
+export const TYPE_OPTIONS: Array<{ value: ConnectableType; label: string; hint: string; category: ConnectCategory }> = [
   { value: 'github', label: 'GitHub', hint: 'install the GitHub App (browser)', category: 'git' },
   {
     value: 'slack',

@@ -117,7 +117,9 @@ polylane auth signup                           # create an account: Google, GitH
 polylane workspace create --name "My Workspace"   # creates + makes default
 # or: polylane workspace use <workspace-id>
 
-# 3. Connect your stack (discover what's available first)
+# 3. Pick a lane, then connect what it needs
+polylane lane templates                           # what each template needs, and whether it is ready
+polylane lane template <slug>                     # its connections, connected or not
 polylane integration catalog
 polylane integration connect --type <type>        # see `polylane integration connect --help`
 polylane integration connect --type posthog       # choose a project; repeat to add another
@@ -125,7 +127,11 @@ polylane cloud connect --provider <provider>      # see `polylane cloud connect 
 polylane cloud connect --provider gcp --project-id <id> --project-number <n>   # prints a gcloud setup script, then verifies
 polylane cloud connect --provider azure           # opens an Azure portal deployment, then waits
 
-# 4. Work
+# 4. Build the lane in the console's lane builder
+polylane lane create --template <slug> --describe "<which resources to watch>"
+polylane lane create --describe "<what the lane should watch and do>"
+
+# 5. Work
 polylane issue list --active                      # what the system is flagging
 polylane thread list --type investigation         # investigation threads
 polylane issue note <issue-id> "rolled back deploy"

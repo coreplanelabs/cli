@@ -54,6 +54,7 @@ describe('command resolution', () => {
       'help',
       'integration',
       'issue',
+      'lane',
       'memory',
       'repo',
       'service',
