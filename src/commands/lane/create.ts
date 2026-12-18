@@ -1,7 +1,6 @@
 import type { Command } from '../../command';
 import type { Config } from '../../config/schema';
 import { PolylaneAPI } from '../../generated/client';
-import { consoleBaseUrl } from '../../auth/oauth';
 import { CLIError } from '../../errors/base';
 import { ExitCode } from '../../errors/codes';
 import { formatOutput } from '../../output/formatter';
@@ -9,7 +8,8 @@ import { outputJson } from '../../output/json';
 import { openBrowser } from '../../utils/browser';
 import { isInteractive } from '../../utils/env';
 import { requireWorkspace, getArgString, getArgBoolean, waitForBrowserCompletion } from '../helpers';
-import { connectCommand, connectedTypes, missingConnections } from './connections';
+import { connectedTypes, needLabel, nextSteps, unmetNeeds, type UnmetNeed } from './connections';
+import { workspaceConsoleUrl } from './workspace-url';
 
 type BuilderBody = Parameters<PolylaneAPI['botsBuilderCreate']>[0];
 
@@ -27,9 +27,8 @@ export function builderBody(
   return body;
 }
 
-export function missingConnectionsHint(missing: string[], template: string): string {
-  const commands = missing.map((need) => connectCommand(need.split(' or ')[0]!));
-  return [...commands, `then: polylane lane create --template ${template}`].join('\n');
+export function missingConnectionsHint(unmet: UnmetNeed[], template: string, consoleUrl: string): string {
+  return [...nextSteps(unmet, consoleUrl), `then: polylane lane create --template ${template}`].join('\n');
 }
 
 function localTimezone(): string | undefined {
@@ -52,9 +51,9 @@ export const laneCreateCommand: Command = {
     { flag: '--wait', description: 'Wait until the lane is created in the builder, then print it', type: 'boolean' },
   ],
   examples: [
-    'polylane lane create --template deploy-watcher --describe "the api and web Workers"',
+    'polylane lane create --template babysit-github-deployment --describe "deployments of acme/web"',
     'polylane lane create --describe "Watch checkout errors in Sentry and open a fix PR when they spike"',
-    'polylane lane create --template deploy-watcher --no-browser --wait --output json',
+    'polylane lane create --template babysit-github-deployment --no-browser --wait --output json',
   ],
   async execute(config: Config, _flags, args: Record<string, unknown>): Promise<void> {
     const workspaceId = await requireWorkspace(config);
@@ -79,29 +78,22 @@ export const laneCreateCommand: Command = {
       return;
     }
 
-    const capacity = await api.botsCapacityGet(workspaceId);
-    if (capacity.count >= capacity.limit) {
-      throw new CLIError(
-        `This workspace has ${capacity.count} of ${capacity.limit} lanes its plan allows`,
-        ExitCode.QUOTA,
-        'polylane lane list\nor: polylane subscription upgrade'
-      );
-    }
+    const consoleUrl = await workspaceConsoleUrl(config, api, workspaceId);
 
     if (template) {
       const [found, connected] = await Promise.all([api.botsTemplatesGet(template), connectedTypes(api, workspaceId)]);
-      const missing = missingConnections(found, connected);
-      if (missing.length > 0) {
+      const unmet = unmetNeeds(found, connected);
+      if (unmet.length > 0) {
         throw new CLIError(
-          `The ${found.name} lane needs ${missing.join(', ')} connected first`,
+          `The ${found.name} lane needs ${unmet.map(needLabel).join(', ')} connected first`,
           ExitCode.USAGE,
-          missingConnectionsHint(missing, found.slug)
+          missingConnectionsHint(unmet, found.slug, consoleUrl)
         );
       }
     }
 
-    const [session, workspace] = await Promise.all([api.botsBuilderCreate(body), api.workspacesGet(workspaceId)]);
-    const url = `${consoleBaseUrl(config)}/${workspace.slug}/bots/builder/${session.builderId}`;
+    const session = await api.botsBuilderCreate(body);
+    const url = `${consoleUrl}/bots/builder/${session.builderId}`;
     const wait = getArgBoolean(args, 'wait') === true;
 
     if (!wait) {

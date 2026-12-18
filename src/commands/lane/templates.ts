@@ -3,7 +3,7 @@ import type { Config } from '../../config/schema';
 import { PolylaneAPI } from '../../generated/client';
 import { formatList } from '../../output/formatter';
 import { requireWorkspace, getArgString, getArgBoolean } from '../helpers';
-import { connectedTypes, missingConnections, needsSummary } from './connections';
+import { connectedTypes, needLabel, needsSummary, unmetNeeds } from './connections';
 
 export const laneTemplatesCommand: Command = {
   name: 'lane templates',
@@ -23,7 +23,7 @@ export const laneTemplatesCommand: Command = {
 
     const templates = result.items
       .filter((template) => !category || template.category === category)
-      .map((template) => ({ template, missing: missingConnections(template, connected) }))
+      .map((template) => ({ template, missing: unmetNeeds(template, connected).map(needLabel) }))
       .filter(({ missing }) => getArgBoolean(args, 'ready') !== true || missing.length === 0);
 
     if (getArgBoolean(args, 'full') === true) {

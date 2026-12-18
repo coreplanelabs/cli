@@ -1,5 +1,7 @@
 import type { PolylaneAPI } from '../../generated/client';
-import type { BotTemplate, IntegrationType } from '../../generated/types';
+import type { BotTemplate } from '../../generated/types';
+import { TYPE_OPTIONS } from '../integration/connect';
+import { PROVIDER_OPTIONS } from '../cloud/connect';
 
 export type TemplateConnection = BotTemplate['connections'][number];
 
@@ -8,97 +10,101 @@ export interface ConnectionNeed {
   need: string;
   connected: boolean;
   use: string;
-  connectCommand: string;
+  connectStep: string;
 }
 
-const INTEGRATION_TYPE_KEYS: Record<IntegrationType, true> = {
-  github: true,
-  gitlab: true,
-  slack: true,
-  datadog: true,
-  honeycomb: true,
-  axiom: true,
-  betterstack: true,
-  openstatus: true,
-  depot: true,
-  incident_io: true,
-  grafana: true,
-  logfire: true,
-  langsmith: true,
-  braintrust: true,
-  newrelic: true,
-  sentry: true,
-  mcp: true,
-  devin: true,
-  cursor: true,
-  factory: true,
-  capy: true,
-  amp: true,
-  mixpanel: true,
-  posthog: true,
-  amplitude: true,
-  linear: true,
-  coding_agent: true,
-  circleci: true,
-  blacksmith: true,
-  vanta: true,
-};
+export type UnmetNeed = string[];
 
-const INTEGRATION_TYPES: ReadonlySet<string> = new Set(Object.keys(INTEGRATION_TYPE_KEYS));
+const CONNECTABLE_INTEGRATIONS: ReadonlySet<string> = new Set(TYPE_OPTIONS.map((option) => option.value));
+const CONNECTABLE_CLOUDS: ReadonlySet<string> = new Set(PROVIDER_OPTIONS.map((option) => option.value));
+const PAGE_SIZE = 100;
 
-export function connectCommand(connection: string): string {
-  return INTEGRATION_TYPES.has(connection)
-    ? `polylane integration connect --type ${connection}`
-    : `polylane cloud connect --provider ${connection}`;
+export function connectStep(connection: string, workspaceConsoleUrl: string): string {
+  if (CONNECTABLE_INTEGRATIONS.has(connection)) return `polylane integration connect --type ${connection}`;
+  if (CONNECTABLE_CLOUDS.has(connection)) return `polylane cloud connect --provider ${connection}`;
+  return `connect ${connection} in the console: ${workspaceConsoleUrl}/settings/integrations/${connection}`;
+}
+
+async function allPages<T>(read: (page: number) => Promise<{ items: T[]; count: number }>): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; ; page++) {
+    const result = await read(page);
+    items.push(...result.items);
+    if (result.items.length < PAGE_SIZE || items.length >= result.count) return items;
+  }
 }
 
 export async function connectedTypes(api: PolylaneAPI, workspaceId: string): Promise<Set<string>> {
   const [integrations, clouds] = await Promise.all([
-    api.integrationsList(workspaceId, { perPage: 100 }),
-    api.cloudAccountsList(workspaceId, { perPage: 100 }),
+    allPages((page) => api.integrationsList(workspaceId, { perPage: PAGE_SIZE, page })),
+    allPages((page) => api.cloudAccountsList(workspaceId, { perPage: PAGE_SIZE, page })),
   ]);
   const types = new Set<string>();
-  for (const integration of integrations.items) types.add(integration.type);
-  for (const account of clouds.items) types.add(account.provider);
+  for (const integration of integrations) types.add(integration.type);
+  for (const account of clouds) types.add(account.provider);
   return types;
 }
 
-function needOf(use: TemplateConnection, connections: readonly TemplateConnection[]): string {
-  if (use.group) {
-    const others = connections.filter((c) => c.group === use.group && c.connection !== use.connection).map((c) => c.connection);
-    return others.length > 0 ? `one of ${[use.connection, ...others].join(', ')}` : 'required';
+function groupsOf(template: Pick<BotTemplate, 'connections'>): Map<string, TemplateConnection[]> {
+  const groups = new Map<string, TemplateConnection[]>();
+  for (const use of template.connections) {
+    if (use.group) groups.set(use.group, [...(groups.get(use.group) ?? []), use]);
   }
-  return use.required ? 'required' : 'optional';
+  return groups;
 }
 
-export function connectionNeeds(template: Pick<BotTemplate, 'connections'>, connected: ReadonlySet<string>): ConnectionNeed[] {
+export function unmetNeeds(template: Pick<BotTemplate, 'connections'>, connected: ReadonlySet<string>): UnmetNeed[] {
+  const unmet: UnmetNeed[] = [];
+  for (const use of template.connections) {
+    if (use.required && !connected.has(use.connection)) unmet.push([use.connection]);
+  }
+  for (const members of groupsOf(template).values()) {
+    if (members.some((use) => connected.has(use.connection) || use.required)) continue;
+    unmet.push(members.map((use) => use.connection));
+  }
+  return unmet;
+}
+
+export function needLabel(need: UnmetNeed): string {
+  return need.join(' or ');
+}
+
+export function nextSteps(unmet: UnmetNeed[], workspaceConsoleUrl: string): string[] {
+  const steps: string[] = [];
+  for (const need of unmet) {
+    if (need.length === 1) {
+      steps.push(connectStep(need[0]!, workspaceConsoleUrl));
+      continue;
+    }
+    steps.push(`one of ${need.join(', ')}:`);
+    for (const connection of need) steps.push(`  ${connectStep(connection, workspaceConsoleUrl)}`);
+  }
+  return steps;
+}
+
+function needOf(use: TemplateConnection, groups: Map<string, TemplateConnection[]>): string {
+  if (use.required) return 'required';
+  const members = use.group ? (groups.get(use.group) ?? []) : [];
+  if (members.length > 1) return `one of ${members.map((member) => member.connection).join(', ')}`;
+  return 'optional';
+}
+
+export function connectionNeeds(template: Pick<BotTemplate, 'connections'>, connected: ReadonlySet<string>, workspaceConsoleUrl: string): ConnectionNeed[] {
+  const groups = groupsOf(template);
   return template.connections.map((use) => ({
     connection: use.connection,
-    need: needOf(use, template.connections),
+    need: needOf(use, groups),
     connected: connected.has(use.connection),
     use: use.use,
-    connectCommand: connectCommand(use.connection),
+    connectStep: connectStep(use.connection, workspaceConsoleUrl),
   }));
 }
 
-export function missingConnections(template: Pick<BotTemplate, 'connections'>, connected: ReadonlySet<string>): string[] {
-  const missing: string[] = [];
-  for (const use of template.connections) {
-    if (use.required && !use.group && !connected.has(use.connection)) missing.push(use.connection);
-  }
-  const groups = new Set(template.connections.flatMap((use) => (use.group ? [use.group] : [])));
-  for (const group of groups) {
-    const members = template.connections.filter((use) => use.group === group);
-    if (!members.some((use) => connected.has(use.connection))) missing.push(members.map((use) => use.connection).join(' or '));
-  }
-  return missing;
-}
-
 export function needsSummary(template: Pick<BotTemplate, 'connections'>): string {
-  const required: string[] = template.connections.filter((use) => use.required && !use.group).map((use) => use.connection);
-  const groups = new Set(template.connections.flatMap((use) => (use.group ? [use.group] : [])));
-  for (const group of groups) {
-    required.push(template.connections.filter((use) => use.group === group).map((use) => use.connection).join('|'));
+  const needs: string[] = template.connections.filter((use) => use.required).map((use) => use.connection);
+  for (const members of groupsOf(template).values()) {
+    if (members.some((use) => use.required)) continue;
+    needs.push(members.map((use) => use.connection).join('|'));
   }
-  return required.join(', ');
+  return needs.join(', ');
 }
